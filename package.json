@@ -6,12 +6,14 @@
     "dev": "astro dev",
     "build": "astro build",
     "preview": "astro preview",
-    "astro": "astro"
+    "astro": "astro",
+    "start": "node ./dist/server/entry.mjs",
+    "start:bun": "bun ./dist/server/entry.mjs"
   },
   "dependencies": {
+    "@astrojs/node": "^8.2.2",
     "@astrojs/react": "^4.1.5",
     "@astrojs/tailwind": "^5.1.4",
-    "@astrojs/vercel": "^8.0.2",
     "@radix-ui/react-label": "^2.1.1",
     "@radix-ui/react-radio-group": "^1.2.2",
     "@radix-ui/react-slot": "^1.1.1",
