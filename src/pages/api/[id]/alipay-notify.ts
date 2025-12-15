@@ -19,6 +19,12 @@ export const POST: APIRoute = async ({ request, params }) => {
     }
 
     await db.onepay.updateOne({ _id: order._id }, { $set: { status: 'paid' } })
+    if (order.notifyUrl) {
+        await fetch(order.notifyUrl, {
+            method: "POST",
+            body: JSON.stringify(order)
+        })
+    }
 
     return Response.json({ success: true })
 }

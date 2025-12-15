@@ -14,14 +14,16 @@ export const OPTIONS = async (req: Request) => {
 export const GET = async (req: Request) => {
 
     const id = new URL(req.url).searchParams.get("id");
-    const outTradeNo = new URL(req.url).searchParams.get("out_trade_no");
+    const outTradeNo =
+        new URL(req.url).searchParams.get("outTradeNo") ||
+        new URL(req.url).searchParams.get("out_trade_no");
     const email = new URL(req.url).searchParams.get("email");
 
     if (!id && !outTradeNo && !email) {
         return new Response(JSON.stringify({
             status: false,
             code: 400,
-            message: "id 或 out_trade_no 或 email 不能为空"
+            message: "id 或 outTradeNo/out_trade_no 或 email 不能为空"
         }), {
             headers: {
                 'Access-Control-Allow-Origin': '*',
@@ -30,7 +32,11 @@ export const GET = async (req: Request) => {
         });
     }
 
-    const query: any = id ? { _id: new ObjectId(id) } : outTradeNo ? { out_trade_no: outTradeNo } : { email };
+    const query: any = id
+        ? { _id: new ObjectId(id) }
+        : outTradeNo
+            ? { outTradeNo }
+            : { email };
     if (!id) {
         query.status = 'paid';
     }

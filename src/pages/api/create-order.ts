@@ -2,7 +2,7 @@ import db from "@/lib/db"
 import type { APIRoute } from "astro"
 
 export const prerender = false;
-let createOrder = async ({ fee, outTradeNo, redirectUrl, fields, title, email }: { fee: number, outTradeNo: string, redirectUrl: string, fields: any, title: string, email: string }) => {
+let createOrder = async ({ fee, outTradeNo, redirectUrl, notifyUrl, fields, title, email }: { fee: number, outTradeNo: string, redirectUrl: string, notifyUrl?: string, fields: any, title: string, email: string }) => {
     let order = await db.onepay.findOne({
         outTradeNo
     })
@@ -14,6 +14,7 @@ let createOrder = async ({ fee, outTradeNo, redirectUrl, fields, title, email }:
         fee,
         outTradeNo,
         redirectUrl,
+        notifyUrl,
         fields,
         title: title.replaceAll('null', ''),
         email: email.replaceAll('null', ''),
@@ -35,20 +36,21 @@ export const GET: APIRoute = async ({ request }) => {
     }
 
     const redirectUrl = searchParams.get("redirectUrl") || "";
+    const notifyUrl = searchParams.get("notifyUrl") || "";
     const outTradeNo = searchParams.get("outTradeNo") || Date.now().toString();
     const email = searchParams.get("email") || "";
     const title = searchParams.get("title") || "";
-    const order = await createOrder({ fee: Number(fee), outTradeNo, redirectUrl, fields, email, title });
+    const order = await createOrder({ fee: Number(fee), outTradeNo, redirectUrl, notifyUrl, fields, email, title });
 
     const paymentUrl = `${process.env.HOST}/pay?id=${order._id}`
     return Response.redirect(paymentUrl)
 }
 
 export const POST: APIRoute = async ({ request }) => {
-    let { fee, outTradeNo, redirectUrl, fields, title, email } = await request.json()
+    let { fee, outTradeNo, redirectUrl, notifyUrl, fields, title, email } = await request.json()
     outTradeNo = outTradeNo || Date.now().toString();
 
-    const order = await createOrder({ fee, outTradeNo, redirectUrl, fields, title: title || "", email: email || "" })
+    const order = await createOrder({ fee, outTradeNo, redirectUrl, notifyUrl, fields, title: title || "", email: email || "" })
     const paymentUrl = `${process.env.HOST}/pay?id=${order._id}`
 
     return Response.json({ paymentUrl, order })
