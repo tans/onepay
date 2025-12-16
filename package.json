@@ -7,7 +7,11 @@
     "dev:client": "bunx vite",
     "dev": "bun run dev:client & bun run dev:server",
     "build": "bunx vite build",
-    "start": "bun src/server/index.ts"
+    "start": "bun src/server/index.ts",
+    "pm2:start": "pm2 start ecosystem.config.cjs --env production",
+    "pm2:restart": "pm2 restart onepay",
+    "pm2:stop": "pm2 stop onepay",
+    "pm2:delete": "pm2 delete onepay"
   },
   "dependencies": {
     "alipay-sdk": "^4.14.0",
