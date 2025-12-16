@@ -1,5 +1,33 @@
 <script lang="ts">
-  export let navigate: (href: string) => void;
+  let creating = false;
+  let error = "";
+
+  async function createDemoOrder() {
+    creating = true;
+    error = "";
+    try {
+      const baseUrl = window.location.origin;
+      const outTradeNo = `DEMO_${Date.now()}`;
+      const res = await fetch("/api/create-order", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          fee: 1,
+          outTradeNo,
+          title: "0.01元 测试订单",
+          redirectUrl: `${baseUrl}/`,
+        }),
+      });
+      if (!res.ok) throw new Error(`创建订单失败 (${res.status})`);
+      const data = await res.json();
+      if (!data?.paymentUrl) throw new Error("创建订单失败：缺少 paymentUrl");
+      window.location.href = data.paymentUrl;
+    } catch (e: any) {
+      error = e?.message || "创建订单失败";
+    } finally {
+      creating = false;
+    }
+  }
 </script>
 
 <div class="container">
@@ -11,10 +39,14 @@
       <a class="btn ghost" href="https://github.com/tans/onepay" target="_blank" rel="noreferrer">
         Github
       </a>
-      <button class="btn secondary" on:click={() => navigate("/pay?id=YOUR_ORDER_ID")}>
-        打开收银台（示例）
+      <button class="btn secondary" disabled={creating} on:click={createDemoOrder}>
+        {creating ? "创建订单中…" : "打开收银台（示例）"}
       </button>
     </div>
+
+    {#if error}
+      <div class="muted" style="color:#b91c1c;">{error}</div>
+    {/if}
 
     <div class="card col" style="background: #f1f5f9; border-color: #e2e8f0;">
       <div style="font-weight: 700;">快速接入</div>
@@ -25,4 +57,3 @@
     </div>
   </div>
 </div>
-
