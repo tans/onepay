@@ -5,7 +5,7 @@
 
 ### 快速部署
 
-- 一键部署，免开发，支持 Vercel。
+- Bun + Hono + Svelte：一套接口 + 一个收银台页面。
 
 ### 多种支付方式
 
@@ -21,7 +21,7 @@
 
 ### 步骤 1: 部署 OnePay
 
-- 部署到 Vercel
+- 部署到任意可运行 Bun 的平台
 - 配置环境变量
 
 ```
@@ -36,6 +36,20 @@ WEPAY_SECRET=商户密钥
 # 数据库
 MONGODB_URI=mongodb://用户名:密码@主机:端口/数据库名?authSource=数据库名
 MONGO_DB=数据库名
+```
+
+本地开发：
+
+```bash
+bun install
+bun run dev
+```
+
+构建（生成前端静态文件到 `dist/client`）：
+
+```bash
+bun run build
+bun run start
 ```
 
 ### 步骤 2: 创建支付订单
