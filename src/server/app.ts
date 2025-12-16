@@ -6,6 +6,7 @@ import { AlipaySdk } from "alipay-sdk";
 import db from "../lib/db";
 import Wepay from "../lib/wepay";
 import wepayHelper from "../lib/wepay/helper";
+import { log } from "./log";
 
 type OrderFields = Array<string>;
 
@@ -44,7 +45,15 @@ async function createOrder(params: {
     createdAt: new Date(),
   });
 
-  return db.onepay.findOne({ _id: insertedId });
+  const order = await db.onepay.findOne({ _id: insertedId });
+  log.info("order.created", {
+    orderId: order?._id?.toString(),
+    outTradeNo: params.outTradeNo,
+    fee: params.fee,
+    fields: params.fields,
+    hasNotifyUrl: Boolean(params.notifyUrl),
+  });
+  return order;
 }
 
 function getAlipaySdk() {
@@ -67,7 +76,25 @@ function getWepay() {
 export function createApp() {
   const app = new Hono();
 
+  app.use("*", async (c, next) => {
+    const requestId = crypto.randomUUID();
+    c.set("requestId", requestId);
+    c.header("x-request-id", requestId);
+    await next();
+  });
+
   app.use("*", logger());
+
+  app.onError((err, c) => {
+    const requestId = c.get("requestId");
+    log.error("request.error", {
+      requestId,
+      method: c.req.method,
+      path: new URL(c.req.url).pathname,
+      message: err?.message || String(err),
+    });
+    return c.json({ success: false, message: "Internal Server Error", requestId }, 500);
+  });
 
   // --- API: create order ---
   app.get("/api/create-order", async (c) => {
@@ -91,6 +118,7 @@ export function createApp() {
 
     const host = process.env.HOST || new URL(c.req.url).origin;
     const paymentUrl = `${host}/pay?id=${order?._id?.toString()}`;
+    log.info("checkout.redirect", { requestId: c.get("requestId"), orderId: order?._id?.toString() });
     return c.redirect(paymentUrl);
   });
 
@@ -116,6 +144,7 @@ export function createApp() {
 
     const host = process.env.HOST || new URL(c.req.url).origin;
     const paymentUrl = `${host}/pay?id=${order?._id?.toString()}`;
+    log.info("checkout.created", { requestId: c.get("requestId"), orderId: order?._id?.toString() });
     return c.json({ paymentUrl, order });
   });
 
@@ -135,6 +164,11 @@ export function createApp() {
     }
 
     await db.onepay.updateOne({ _id: id }, { $set: update });
+    log.info("order.updated", {
+      requestId: c.get("requestId"),
+      orderId: id.toString(),
+      keys: Object.keys(update),
+    });
     return c.json({ success: true });
   });
 
@@ -197,6 +231,10 @@ export function createApp() {
 
     const order = await db.onepay.findOne({ outTradeNo: result.out_trade_no });
     if (!order) {
+      log.warn("wepay.notify.order_not_found", {
+        requestId: c.get("requestId"),
+        outTradeNo: result?.out_trade_no,
+      });
       return c.text(
         `<xml>
             <return_code><![CDATA[FAIL]]></return_code>
@@ -209,9 +247,21 @@ export function createApp() {
 
     if (result.return_code === "SUCCESS") {
       await db.onepay.updateOne({ _id: order._id }, { $set: { status: "paid" } });
+      log.info("wepay.notify.paid", {
+        requestId: c.get("requestId"),
+        orderId: order._id?.toString(),
+        outTradeNo: order.outTradeNo,
+      });
       if (order.notifyUrl) {
         await fetch(order.notifyUrl, { method: "POST", body: JSON.stringify(order) });
       }
+    } else {
+      log.warn("wepay.notify.failed", {
+        requestId: c.get("requestId"),
+        orderId: order._id?.toString(),
+        outTradeNo: order.outTradeNo,
+        return_code: result?.return_code,
+      });
     }
 
     return c.text(
@@ -302,6 +352,11 @@ export function createApp() {
     await c.req.parseBody().catch(() => ({}));
 
     await db.onepay.updateOne({ _id: order._id }, { $set: { status: "paid" } });
+    log.info("alipay.notify.paid", {
+      requestId: c.get("requestId"),
+      orderId: order._id?.toString(),
+      outTradeNo: order.outTradeNo,
+    });
     if (order.notifyUrl) {
       await fetch(order.notifyUrl, { method: "POST", body: JSON.stringify(order) });
     }
