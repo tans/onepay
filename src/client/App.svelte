@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { onMount } from "svelte";
   import Home from "./routes/Home.svelte";
   import Pay from "./routes/Pay.svelte";
   import Wechat from "./routes/Wechat.svelte";
@@ -31,15 +32,18 @@
     history.pushState({}, "", href);
     sync();
   }
+
+  onMount(() => {
+    sync();
+  });
 </script>
 
 <svelte:window on:popstate={sync} />
 
 {#if route.name === "home"}
-  <Home {navigate} />
+  <Home />
 {:else if route.name === "pay"}
   <Pay {navigate} id={route.id} />
 {:else if route.name === "wechat"}
   <Wechat id={route.id} />
 {/if}
-

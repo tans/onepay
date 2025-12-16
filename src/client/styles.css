@@ -1,3 +1,9 @@
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
 body {
   font-family: ui-sans-serif, system-ui, -apple-system, Segoe UI, Roboto, Helvetica,
     Arial, "Apple Color Emoji", "Segoe UI Emoji";
@@ -65,8 +71,12 @@ input {
   outline: none;
 }
 
+img {
+  max-width: 100%;
+  height: auto;
+}
+
 .muted {
   color: #64748b;
   font-size: 14px;
 }
-

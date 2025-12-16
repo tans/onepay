@@ -114,22 +114,39 @@
 
       <div class="col" style="gap: 8px;">
         <div class="muted">选择支付方式</div>
-        <label class="row">
-          <input type="radio" bind:group={payWay} value="alipay-pc" disabled={isMobile} />
-          <span>支付宝（电脑）</span>
-        </label>
-        <label class="row">
-          <input type="radio" bind:group={payWay} value="alipay-wap" />
-          <span>支付宝（手机）</span>
-        </label>
-        <label class="row">
-          <input type="radio" bind:group={payWay} value="wechat" />
-          <span>微信</span>
-        </label>
+        <div class="row" style="justify-content: center; flex-wrap: wrap;">
+          <button
+            class="btn"
+            style="min-width: 160px;"
+            on:click={() => {
+              payWay = isMobile ? "alipay-wap" : "alipay-pc";
+              pay();
+            }}
+          >
+            支付宝支付
+          </button>
+          <button
+            class="btn secondary"
+            style="min-width: 160px;"
+            on:click={async () => {
+              if (!order) return;
+              if (hasField("email") && !email) {
+                alert("请输入邮箱");
+                return;
+              }
+              if (hasField("ship") && (!ship.address || !ship.name || !ship.phone)) {
+                alert("请填写完整收货信息");
+                return;
+              }
+              await updateExtraFields();
+              window.location.href = `/pay/${order._id}`;
+            }}
+          >
+            微信扫码支付
+          </button>
+        </div>
+        <div class="muted" style="text-align: center;">支付成功后将自动跳转</div>
       </div>
-
-      <button class="btn" on:click={pay}>支付</button>
-      <div class="muted" style="text-align: center;">支付成功后将自动跳转</div>
     {/if}
   </div>
 </div>

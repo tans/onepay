@@ -10,6 +10,20 @@ import { log } from "./log";
 
 type OrderFields = Array<string>;
 
+function isObjectIdLike(id: string) {
+  return /^[a-fA-F0-9]{24}$/.test(id);
+}
+
+async function findOrderById(id: string) {
+  // Backward-compat: some deployments store `_id` as string.
+  const byString = await db.onepay.findOne({ _id: id } as any);
+  if (byString) return byString;
+  if (isObjectIdLike(id)) {
+    return db.onepay.findOne({ _id: new ObjectId(id) } as any);
+  }
+  return null;
+}
+
 function normalizeFields(input: unknown): OrderFields {
   if (Array.isArray(input)) return input.map(String).filter(Boolean);
   if (typeof input === "string") {
@@ -151,10 +165,10 @@ export function createApp() {
   // --- API: update order (optional extra fields) ---
   app.post("/api/update-order", async (c) => {
     const body = await c.req.json().catch(() => ({}));
-    const id = body.id ? new ObjectId(String(body.id)) : null;
+    const id = body.id ? String(body.id) : "";
     if (!id) return c.json({ success: false, message: "id 不能为空" }, 400);
 
-    const order = await db.onepay.findOne({ _id: id });
+    const order = await findOrderById(id);
     if (!order) return c.json({ success: false, message: "订单不存在" }, 404);
 
     const allowed: string[] = Array.isArray(order.fields) ? order.fields : [];
@@ -163,10 +177,10 @@ export function createApp() {
       if (key in body) update[key] = body[key];
     }
 
-    await db.onepay.updateOne({ _id: id }, { $set: update });
+    await db.onepay.updateOne({ _id: order._id } as any, { $set: update });
     log.info("order.updated", {
       requestId: c.get("requestId"),
-      orderId: id.toString(),
+      orderId: String(order._id),
       keys: Object.keys(update),
     });
     return c.json({ success: true });
@@ -197,7 +211,9 @@ export function createApp() {
     }
 
     const query: Record<string, unknown> = {};
-    if (id) query._id = new ObjectId(id);
+    if (id) {
+      query._id = isObjectIdLike(id) ? { $in: [id, new ObjectId(id)] } : id;
+    }
     else if (outTradeNo) {
       query.outTradeNo = outTradeNo;
       query.status = "paid";
@@ -223,7 +239,7 @@ export function createApp() {
   // --- API: payment check (polling) ---
   app.get("/api/:id/check", async (c) => {
     const id = c.req.param("id");
-    const order = await db.onepay.findOne({ _id: new ObjectId(id) });
+    const order = await findOrderById(id);
     if (order?.status === "paid") {
       return c.json({ status: true, redirectUrl: order.redirectUrl });
     }
@@ -284,7 +300,7 @@ export function createApp() {
   // --- API: WeChat native order (QR code url) ---
   app.get("/api/:id/wepay-native", async (c) => {
     const id = c.req.param("id");
-    const order = await db.onepay.findOne({ _id: new ObjectId(id) });
+    const order = await findOrderById(id);
     if (!order) return c.json({ status: false, code: 404, message: "订单不存在" }, 404);
 
     const wepay = getWepay();
@@ -305,7 +321,7 @@ export function createApp() {
   // --- API: Alipay (PC/WAP) ---
   app.get("/api/:id/alipay-pc", async (c) => {
     const id = c.req.param("id");
-    const order = await db.onepay.findOne({ _id: new ObjectId(id) });
+    const order = await findOrderById(id);
     if (!order) return c.json({ status: false, message: "订单不存在" }, 404);
     if (order.status === "paid") return c.json({ status: false, message: "订单已支付" }, 400);
 
@@ -328,7 +344,7 @@ export function createApp() {
 
   app.get("/api/:id/alipay-wap", async (c) => {
     const id = c.req.param("id");
-    const order = await db.onepay.findOne({ _id: new ObjectId(id) });
+    const order = await findOrderById(id);
     if (!order) return c.json({ status: false, message: "订单不存在" }, 404);
     if (order.status === "paid") return c.json({ status: false, message: "订单已支付" }, 400);
 
@@ -351,7 +367,7 @@ export function createApp() {
 
   app.post("/api/:id/alipay-notify", async (c) => {
     const id = c.req.param("id");
-    const order = await db.onepay.findOne({ _id: new ObjectId(id) });
+    const order = await findOrderById(id);
     if (!order) return c.json({ success: false, message: "订单不存在" }, 404);
     if (order.status === "paid") return c.json({ success: false, message: "订单已支付" }, 400);
 
