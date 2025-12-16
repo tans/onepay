@@ -183,6 +183,7 @@ export function createApp() {
   });
 
   app.get("/api/query-order", async (c) => {
+    const start = Date.now();
     const id = c.req.query("id");
     const outTradeNo = c.req.query("outTradeNo") || c.req.query("out_trade_no");
     const email = c.req.query("email");
@@ -206,6 +207,12 @@ export function createApp() {
     }
 
     const orders = await db.onepay.find(query, { sort: { _id: -1 } }).toArray();
+    log.info("order.queried", {
+      requestId: c.get("requestId"),
+      by: id ? "id" : outTradeNo ? "outTradeNo" : "email",
+      count: orders.length,
+      ms: Date.now() - start,
+    });
     return c.json(
       { status: true, orders, order: orders[0] },
       200,
