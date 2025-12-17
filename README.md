@@ -52,6 +52,17 @@ bun run build
 bun run start
 ```
 
+### 统计支付数据
+
+> 统计 MongoDB `onepay` 集合的订单/支付数据（按时间范围过滤、按维度分组、支持 table/json/csv 输出）。
+
+```bash
+bun run stats:pay --from 2025-01-01 --to 2025-01-31
+bun run stats:pay --status all --group-by status
+bun run stats:pay --from 2025-01-01 --to 2025-01-02 --group-by hour
+bun run stats:pay --group-by email --format csv > paid_by_email.csv
+```
+
 ### 步骤 2: 创建支付订单
 
 - 跳转到 `HOST/api/create-order`

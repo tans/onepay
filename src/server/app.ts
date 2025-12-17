@@ -269,14 +269,19 @@ export function createApp() {
     }
 
     if (result.return_code === "SUCCESS") {
-      await db.onepay.updateOne({ _id: order._id }, { $set: { status: "paid" } });
-      log.info("wepay.notify.paid", {
-        requestId: c.get("requestId"),
-        orderId: order._id?.toString(),
-        outTradeNo: order.outTradeNo,
-      });
-      if (order.notifyUrl) {
-        await fetch(order.notifyUrl, { method: "POST", body: JSON.stringify(order) });
+      const updated = await db.onepay.updateOne(
+        { _id: order._id, status: { $ne: "paid" } },
+        { $set: { status: "paid", paidAt: new Date() } },
+      );
+      if (updated.modifiedCount > 0) {
+        log.info("wepay.notify.paid", {
+          requestId: c.get("requestId"),
+          orderId: order._id?.toString(),
+          outTradeNo: order.outTradeNo,
+        });
+        if (order.notifyUrl) {
+          await fetch(order.notifyUrl, { method: "POST", body: JSON.stringify(order) });
+        }
       }
     } else {
       log.warn("wepay.notify.failed", {
@@ -374,7 +379,10 @@ export function createApp() {
     // Alipay sends x-www-form-urlencoded; keep it parsed but don't expose.
     await c.req.parseBody().catch(() => ({}));
 
-    await db.onepay.updateOne({ _id: order._id }, { $set: { status: "paid" } });
+    await db.onepay.updateOne(
+      { _id: order._id },
+      { $set: { status: "paid", paidAt: new Date() } },
+    );
     log.info("alipay.notify.paid", {
       requestId: c.get("requestId"),
       orderId: order._id?.toString(),
