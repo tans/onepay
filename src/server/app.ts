@@ -87,6 +87,149 @@ function getWepay() {
   );
 }
 
+function getPayPalConfig() {
+  const clientId = process.env.PAYPAL_CLIENT_ID || "";
+  const clientSecret = process.env.PAYPAL_CLIENT_SECRET || "";
+  if (!clientId || !clientSecret) return null;
+  const baseUrl =
+    process.env.PAYPAL_API_BASE ||
+    (process.env.PAYPAL_MODE === "live"
+      ? "https://api-m.paypal.com"
+      : "https://api-m.sandbox.paypal.com");
+  const currency = process.env.PAYPAL_CURRENCY || "USD";
+  return { clientId, clientSecret, baseUrl, currency };
+}
+
+async function getPayPalAccessToken() {
+  const config = getPayPalConfig();
+  if (!config) return null;
+  const auth = btoa(`${config.clientId}:${config.clientSecret}`);
+  const body = new URLSearchParams({ grant_type: "client_credentials" }).toString();
+  const res = await fetch(`${config.baseUrl}/v1/oauth2/token`, {
+    method: "POST",
+    headers: {
+      Authorization: `Basic ${auth}`,
+      "Content-Type": "application/x-www-form-urlencoded",
+    },
+    body,
+  });
+  if (!res.ok) {
+    const text = await res.text();
+    log.error("paypal.token_failed", { status: res.status, body: text });
+    return null;
+  }
+  const data = await res.json().catch(() => ({}));
+  return data.access_token as string | undefined;
+}
+
+async function createPayPalOrder(order: any, host: string) {
+  const config = getPayPalConfig();
+  if (!config) return null;
+  const accessToken = await getPayPalAccessToken();
+  if (!accessToken) return null;
+
+  const value = (Number(order?.fee || 0) / 100).toFixed(2);
+  const payload = {
+    intent: "CAPTURE",
+    purchase_units: [
+      {
+        amount: { currency_code: config.currency, value },
+        custom_id: order?.outTradeNo || order?._id?.toString(),
+        invoice_id: order?._id?.toString(),
+        description: order?.title || "OnePay order",
+      },
+    ],
+    application_context: {
+      brand_name: "OnePay",
+      landing_page: "LOGIN",
+      user_action: "PAY_NOW",
+      return_url: `${host}/api/${order?._id?.toString()}/paypal-return`,
+      cancel_url: `${host}/api/${order?._id?.toString()}/paypal-cancel`,
+    },
+  };
+
+  const res = await fetch(`${config.baseUrl}/v2/checkout/orders`, {
+    method: "POST",
+    headers: {
+      Authorization: `Bearer ${accessToken}`,
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify(payload),
+  });
+  if (!res.ok) {
+    const text = await res.text();
+    log.error("paypal.order_create_failed", { status: res.status, body: text });
+    return null;
+  }
+
+  const data = await res.json().catch(() => ({}));
+  const approvalUrl = data?.links?.find((link: any) => link?.rel === "approve")?.href;
+  return { id: data?.id, status: data?.status, approvalUrl };
+}
+
+async function capturePayPalOrder(paypalOrderId: string) {
+  const config = getPayPalConfig();
+  if (!config) return null;
+  const accessToken = await getPayPalAccessToken();
+  if (!accessToken) return null;
+  const res = await fetch(`${config.baseUrl}/v2/checkout/orders/${paypalOrderId}/capture`, {
+    method: "POST",
+    headers: {
+      Authorization: `Bearer ${accessToken}`,
+      "Content-Type": "application/json",
+    },
+  });
+  if (!res.ok) {
+    const text = await res.text();
+    log.error("paypal.capture_failed", { status: res.status, body: text });
+    return null;
+  }
+  return res.json().catch(() => ({}));
+}
+
+async function verifyPayPalWebhook(params: {
+  event: any;
+  transmissionId: string;
+  transmissionTime: string;
+  transmissionSig: string;
+  certUrl: string;
+  authAlgo: string;
+}) {
+  const config = getPayPalConfig();
+  const webhookId = process.env.PAYPAL_WEBHOOK_ID || "";
+  if (!config || !webhookId) return false;
+
+  const accessToken = await getPayPalAccessToken();
+  if (!accessToken) return false;
+
+  const payload = {
+    auth_algo: params.authAlgo,
+    cert_url: params.certUrl,
+    transmission_id: params.transmissionId,
+    transmission_sig: params.transmissionSig,
+    transmission_time: params.transmissionTime,
+    webhook_id: webhookId,
+    webhook_event: params.event,
+  };
+
+  const res = await fetch(`${config.baseUrl}/v1/notifications/verify-webhook-signature`, {
+    method: "POST",
+    headers: {
+      Authorization: `Bearer ${accessToken}`,
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify(payload),
+  });
+
+  if (!res.ok) {
+    const text = await res.text();
+    log.error("paypal.webhook.verify_failed", { status: res.status, body: text });
+    return false;
+  }
+  const data = await res.json().catch(() => ({}));
+  return data?.verification_status === "SUCCESS";
+}
+
 export function createApp() {
   const app = new Hono();
 
@@ -393,6 +536,174 @@ export function createApp() {
     }
 
     return c.json({ success: true });
+  });
+
+  // --- API: PayPal (redirect) ---
+  app.get("/api/:id/paypal-start", async (c) => {
+    const id = c.req.param("id");
+    const order = await findOrderById(id);
+    if (!order) return c.json({ status: false, message: "订单不存在" }, 404);
+    if (order.status === "paid") return c.json({ status: false, message: "订单已支付" }, 400);
+
+    const host = process.env.HOST || new URL(c.req.url).origin;
+    const created = await createPayPalOrder(order, host);
+    if (!created?.approvalUrl) {
+      return c.json({ status: false, message: "创建 PayPal 订单失败" }, 500);
+    }
+
+    await db.onepay.updateOne(
+      { _id: order._id } as any,
+      { $set: { paypalOrderId: created.id, paypalStatus: created.status } },
+    );
+    log.info("paypal.order.created", {
+      requestId: c.get("requestId"),
+      orderId: order._id?.toString(),
+      paypalOrderId: created.id,
+    });
+
+    return c.redirect(created.approvalUrl);
+  });
+
+  app.get("/api/:id/paypal-return", async (c) => {
+    const id = c.req.param("id");
+    const paypalOrderId = c.req.query("token") || "";
+    const order = await findOrderById(id);
+    if (!order) return c.json({ status: false, message: "订单不存在" }, 404);
+    if (!paypalOrderId) return c.json({ status: false, message: "缺少 PayPal 订单号" }, 400);
+
+    if (order.status === "paid") {
+      if (order.redirectUrl) return c.redirect(order.redirectUrl);
+      return c.html("<h2>支付成功</h2>");
+    }
+
+    const capture = await capturePayPalOrder(paypalOrderId);
+    const captureId =
+      capture?.purchase_units?.[0]?.payments?.captures?.[0]?.id ||
+      capture?.purchase_units?.[0]?.payments?.authorizations?.[0]?.id;
+    const captureStatus =
+      capture?.status ||
+      capture?.purchase_units?.[0]?.payments?.captures?.[0]?.status ||
+      capture?.purchase_units?.[0]?.payments?.authorizations?.[0]?.status;
+
+    if (captureStatus !== "COMPLETED") {
+      log.warn("paypal.capture.not_completed", {
+        requestId: c.get("requestId"),
+        orderId: order._id?.toString(),
+        paypalOrderId,
+        captureStatus,
+      });
+      return c.json({ status: false, message: "PayPal 付款未完成" }, 400);
+    }
+
+    const updated = await db.onepay.updateOne(
+      { _id: order._id, status: { $ne: "paid" } } as any,
+      {
+        $set: {
+          status: "paid",
+          paidAt: new Date(),
+          paypalOrderId,
+          paypalCaptureId: captureId,
+        },
+      },
+    );
+    if (updated.modifiedCount > 0) {
+      log.info("paypal.capture.paid", {
+        requestId: c.get("requestId"),
+        orderId: order._id?.toString(),
+        paypalOrderId,
+      });
+      if (order.notifyUrl) {
+        await fetch(order.notifyUrl, { method: "POST", body: JSON.stringify(order) });
+      }
+    }
+
+    if (order.redirectUrl) return c.redirect(order.redirectUrl);
+    return c.html("<h2>支付成功</h2>");
+  });
+
+  app.get("/api/:id/paypal-cancel", async (c) => {
+    const id = c.req.param("id");
+    const order = await findOrderById(id);
+    if (!order) return c.json({ status: false, message: "订单不存在" }, 404);
+    const host = process.env.HOST || new URL(c.req.url).origin;
+    return c.redirect(`${host}/pay?id=${order._id.toString()}`);
+  });
+
+  // --- API: PayPal webhook (server-to-server) ---
+  app.post("/api/paypal-webhook", async (c) => {
+    const event = await c.req.json().catch(() => ({}));
+
+    const transmissionId = c.req.header("paypal-transmission-id") || "";
+    const transmissionTime = c.req.header("paypal-transmission-time") || "";
+    const transmissionSig = c.req.header("paypal-transmission-sig") || "";
+    const certUrl = c.req.header("paypal-cert-url") || "";
+    const authAlgo = c.req.header("paypal-auth-algo") || "";
+
+    const verified = await verifyPayPalWebhook({
+      event,
+      transmissionId,
+      transmissionTime,
+      transmissionSig,
+      certUrl,
+      authAlgo,
+    });
+
+    if (!verified) {
+      log.warn("paypal.webhook.invalid", {
+        requestId: c.get("requestId"),
+        transmissionId,
+        eventType: event?.event_type,
+      });
+      return c.json({ status: false }, 400);
+    }
+
+    const eventType = String(event?.event_type || "");
+    if (eventType !== "PAYMENT.CAPTURE.COMPLETED") {
+      return c.json({ status: true });
+    }
+
+    const paypalOrderId = event?.resource?.supplementary_data?.related_ids?.order_id || "";
+    const invoiceId = event?.resource?.invoice_id || "";
+
+    let order = null as any;
+    if (invoiceId) order = await findOrderById(String(invoiceId));
+    if (!order && paypalOrderId) {
+      order = await db.onepay.findOne({ paypalOrderId });
+    }
+    if (!order) {
+      log.warn("paypal.webhook.order_not_found", {
+        requestId: c.get("requestId"),
+        paypalOrderId,
+        invoiceId,
+      });
+      return c.json({ status: true });
+    }
+
+    const captureId = event?.resource?.id;
+    const updated = await db.onepay.updateOne(
+      { _id: order._id, status: { $ne: "paid" } } as any,
+      {
+        $set: {
+          status: "paid",
+          paidAt: new Date(),
+          paypalOrderId: paypalOrderId || order.paypalOrderId,
+          paypalCaptureId: captureId,
+        },
+      },
+    );
+    if (updated.modifiedCount > 0) {
+      log.info("paypal.webhook.paid", {
+        requestId: c.get("requestId"),
+        orderId: order._id?.toString(),
+        paypalOrderId: paypalOrderId || order.paypalOrderId,
+        paypalCaptureId: captureId,
+      });
+      if (order.notifyUrl) {
+        await fetch(order.notifyUrl, { method: "POST", body: JSON.stringify(order) });
+      }
+    }
+
+    return c.json({ status: true });
   });
 
   // --- Static files ---

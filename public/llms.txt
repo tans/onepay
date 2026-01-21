@@ -72,6 +72,20 @@ curl -X POST "$BASE_URL/api/create-order" \
 - 展示订单金额与标题，用户选择支付方式并完成支付。
 - 若订单需要补充信息（`fields`），收银台会先提交到更新接口再发起支付。
 
+### PayPal 支付
+`GET /api/{id}/paypal-start`（跳转到 PayPal 付款页）
+
+说明：
+- PayPal 完成付款后将回到 `/api/{id}/paypal-return` 并自动捕获付款。
+- 付款成功会更新订单状态并触发 `notifyUrl` 回调（若设置）。
+
+### PayPal Webhook
+`POST /api/paypal-webhook`
+
+说明：
+- 用于接收 PayPal 的异步支付完成事件（如 `PAYMENT.CAPTURE.COMPLETED`）。
+- 需要配置环境变量 `PAYPAL_WEBHOOK_ID` 并在 PayPal 控制台注册该 URL。
+
 ### 更新订单（可选，用于收银台补充信息）
 `POST /api/update-order`
 
@@ -106,4 +120,3 @@ Response：
 当支付成功后，若订单设置了 `notifyUrl`，OnePay 会对该地址发起 `POST` 请求：
 - `Content-Type`：未强制（建议你的服务端兼容 JSON 解析）
 - Body：订单对象的 JSON（包含订单金额、订单号、状态等）
-

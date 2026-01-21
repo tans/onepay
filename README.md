@@ -9,7 +9,7 @@
 
 ### 多种支付方式
 
-- 集成微信支付，支付宝，加密货币等。
+- 集成微信支付、支付宝、PayPal 等。
 
 ## 主要功能
 
@@ -36,6 +36,13 @@ WEPAY_SECRET=商户密钥
 # 数据库
 MONGODB_URI=mongodb://用户名:密码@主机:端口/数据库名?authSource=数据库名
 MONGO_DB=数据库名
+
+# PayPal
+# PAYPAL_MODE=sandbox 或 live（默认 sandbox）
+PAYPAL_CLIENT_ID=你的ClientID
+PAYPAL_CLIENT_SECRET=你的ClientSecret
+PAYPAL_CURRENCY=USD
+PAYPAL_WEBHOOK_ID=你的WebhookID
 ```
 
 本地开发：

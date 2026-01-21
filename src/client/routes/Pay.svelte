@@ -10,7 +10,7 @@
   let order: Order = null;
 
   let isMobile = false;
-  let payWay: "alipay-pc" | "alipay-wap" | "wechat" = "alipay-pc";
+  let payWay: "alipay-pc" | "alipay-wap" | "wechat" | "paypal" = "alipay-pc";
 
   let email = "";
   let ship = { address: "", name: "", phone: "" };
@@ -66,6 +66,7 @@
     if (payWay === "alipay-pc") location.href = `/api/${order._id}/alipay-pc`;
     if (payWay === "alipay-wap") location.href = `/api/${order._id}/alipay-wap`;
     if (payWay === "wechat") navigate(`/pay/${order._id}`);
+    if (payWay === "paypal") location.href = `/api/${order._id}/paypal-start`;
   }
 
   onMount(() => {
@@ -124,6 +125,16 @@
             }}
           >
             支付宝支付
+          </button>
+          <button
+            class="btn"
+            style="min-width: 160px;"
+            on:click={() => {
+              payWay = "paypal";
+              pay();
+            }}
+          >
+            PayPal 支付
           </button>
           <button
             class="btn secondary"
