@@ -63,6 +63,86 @@ a {
   border: 1px solid #cbd5e1;
 }
 
+.pay-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  gap: 12px;
+}
+
+.pay-option {
+  appearance: none;
+  border: 1px solid #e2e8f0;
+  border-radius: 12px;
+  padding: 12px 14px;
+  background: #f8fafc;
+  color: #0f172a;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  text-align: left;
+  min-height: 60px;
+  transition: transform 120ms ease, border-color 120ms ease, box-shadow 120ms ease;
+}
+
+.pay-option:hover {
+  border-color: #94a3b8;
+  box-shadow: 0 10px 24px rgba(15, 23, 42, 0.12);
+  transform: translateY(-1px);
+}
+
+.pay-option:focus-visible {
+  outline: 2px solid #2563eb;
+  outline-offset: 2px;
+}
+
+.pay-icon {
+  width: 36px;
+  height: 36px;
+  border-radius: 10px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-weight: 800;
+  font-size: 12px;
+  letter-spacing: 0.5px;
+  color: white;
+  flex: 0 0 auto;
+}
+
+.pay-icon svg {
+  width: 20px;
+  height: 20px;
+  fill: currentColor;
+}
+
+.pay-icon.alipay {
+  background: #1677ff;
+}
+
+.pay-icon.paypal {
+  background: #003087;
+}
+
+.pay-icon.wechat {
+  background: #22c55e;
+}
+
+.pay-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.pay-title {
+  font-weight: 700;
+}
+
+.pay-desc {
+  font-size: 12px;
+  color: #64748b;
+}
+
 input {
   width: 100%;
   padding: 10px 12px;
