@@ -6,6 +6,7 @@ OnePay 是一个统一收银台服务：为不同产品提供同一套下单、�
 - 生成支付订单并跳转到收银台
 - 让用户选择支付方式完成付款
 - 通过轮询或回调获取支付结果
+- 创建订单时限定可用支付方式（如仅 PayPal、仅微信支付）
 -（可选）在收银台补充用户信息（如邮箱、收货地址）并写回订单
 
 ## 基础约定
@@ -35,6 +36,8 @@ Query 参数：
 - `title` (string, optional)：收银台展示标题
 - `email` (string, optional)：预填邮箱
 - `fields` (string, optional)：需要用户在收银台补充的信息，用 `|` 分隔，如 `email|ship`
+- `paymentMethod` (string, optional)：限定单个支付方式；可选值 `alipay`、`wechat`、`paypal`
+- `paymentMethods` (string, optional)：限定多个支付方式，用 `|` 或 `,` 分隔，如 `alipay|paypal`
 
 `POST /api/create-order`（返回 JSON，不自动跳转）
 
@@ -46,6 +49,13 @@ JSON Body：
 - `title` (string, optional)
 - `email` (string, optional)
 - `fields` (array|string, optional)：如 `["email","ship"]` 或 `"email|ship"`
+- `paymentMethod` (string, optional)：限定单个支付方式；可选值 `alipay`、`wechat`、`paypal`
+- `paymentMethods` (array|string, optional)：限定多个支付方式，如 `["alipay","paypal"]` 或 `"alipay|paypal"`
+
+支付方式说明：
+- 不传 `paymentMethod/paymentMethods` 时，收银台展示全部可用支付方式。
+- 传入限制后，收银台只展示允许的支付方式，后端支付入口也会拒绝未允许的方式。
+- 兼容别名：`alipay-pc`、`alipay-wap` 会归一为 `alipay`；`wepay` 会归一为 `wechat`。
 
 Response（示例字段）：
 - `paymentUrl`：收银台地址（形如 `/pay?id={id}`）
@@ -61,8 +71,14 @@ curl -X POST "$BASE_URL/api/create-order" \
     "title": "Pro 会员",
     "redirectUrl": "https://your.app/success",
     "notifyUrl": "https://your.app/api/onepay/notify",
-    "fields": ["email"]
+    "fields": ["email"],
+    "paymentMethods": ["alipay", "paypal"]
   }'
+```
+
+示例（GET，仅允许微信支付）：
+```bash
+curl -L "$BASE_URL/api/create-order?fee=100&title=Pro%20会员&redirectUrl=https%3A%2F%2Fyour.app%2Fsuccess&paymentMethod=wechat"
 ```
 
 ### 收银台
@@ -70,6 +86,7 @@ curl -X POST "$BASE_URL/api/create-order" \
 
 说明：
 - 展示订单金额与标题，用户选择支付方式并完成支付。
+- 若订单设置了 `paymentMethods`，仅展示允许的支付方式。
 - 若订单需要补充信息（`fields`），收银台会先提交到更新接口再发起支付。
 
 ### PayPal 支付

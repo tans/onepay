@@ -5,6 +5,8 @@
   export let navigate: (href: string) => void;
 
   type Order = any;
+  type PaymentMethod = "alipay" | "wechat" | "paypal";
+
   let loading = true;
   let error = "";
   let order: Order = null;
@@ -17,6 +19,21 @@
 
   function hasField(field: string) {
     return Array.isArray(order?.fields) && order.fields.includes(field);
+  }
+
+  function isPaymentAllowed(method: PaymentMethod) {
+    const methods = Array.isArray(order?.paymentMethods) ? order.paymentMethods : [];
+    return methods.length === 0 || methods.includes(method);
+  }
+
+  function selectDefaultPayWay() {
+    if (isPaymentAllowed("alipay")) {
+      payWay = isMobile ? "alipay-wap" : "alipay-pc";
+    } else if (isPaymentAllowed("paypal")) {
+      payWay = "paypal";
+    } else if (isPaymentAllowed("wechat")) {
+      payWay = "wechat";
+    }
   }
 
   async function load() {
@@ -33,6 +50,7 @@
       if (!order) error = "订单不存在";
       email = order?.email || "";
       ship = order?.ship || ship;
+      if (order) selectDefaultPayWay();
     } catch (e: any) {
       error = e?.message || "加载失败";
     } finally {
@@ -62,6 +80,19 @@
     }
 
     await updateExtraFields();
+
+    if (payWay.startsWith("alipay") && !isPaymentAllowed("alipay")) {
+      alert("该订单不支持支付宝");
+      return;
+    }
+    if (payWay === "wechat" && !isPaymentAllowed("wechat")) {
+      alert("该订单不支持微信支付");
+      return;
+    }
+    if (payWay === "paypal" && !isPaymentAllowed("paypal")) {
+      alert("该订单不支持 PayPal");
+      return;
+    }
 
     if (payWay === "alipay-pc") location.href = `/api/${order._id}/alipay-pc`;
     if (payWay === "alipay-wap") location.href = `/api/${order._id}/alipay-wap`;
@@ -116,6 +147,7 @@
       <div class="col" style="gap: 8px;">
         <div class="muted">选择支付方式</div>
         <div class="pay-grid">
+          {#if isPaymentAllowed("alipay")}
           <button
             class="pay-option"
             on:click={() => {
@@ -133,6 +165,8 @@
               <span class="pay-desc">自动适配设备</span>
             </span>
           </button>
+          {/if}
+          {#if isPaymentAllowed("paypal")}
           <button
             class="pay-option"
             on:click={() => {
@@ -150,6 +184,8 @@
               <span class="pay-desc">信用卡或余额</span>
             </span>
           </button>
+          {/if}
+          {#if isPaymentAllowed("wechat")}
           <button
             class="pay-option"
             on:click={async () => {
@@ -176,6 +212,7 @@
               <span class="pay-desc">扫码完成付款</span>
             </span>
           </button>
+          {/if}
         </div>
         <div class="muted" style="text-align: center;">支付成功后将自动跳转</div>
       </div>

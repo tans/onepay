@@ -9,6 +9,16 @@ import wepayHelper from "../lib/wepay/helper";
 import { log } from "./log";
 
 type OrderFields = Array<string>;
+type PaymentMethod = "alipay" | "wechat" | "paypal";
+
+const PAYMENT_METHOD_ALIASES: Record<string, PaymentMethod> = {
+  alipay: "alipay",
+  "alipay-pc": "alipay",
+  "alipay-wap": "alipay",
+  wechat: "wechat",
+  wepay: "wechat",
+  paypal: "paypal",
+};
 
 function isObjectIdLike(id: string) {
   return /^[a-fA-F0-9]{24}$/.test(id);
@@ -36,12 +46,45 @@ function normalizeFields(input: unknown): OrderFields {
   return [];
 }
 
+function normalizePaymentMethods(input: unknown): PaymentMethod[] {
+  const values = Array.isArray(input)
+    ? input
+    : typeof input === "string"
+      ? input
+          .replaceAll(",", "|")
+          .split("|")
+          .map((part) => part.trim())
+          .filter(Boolean)
+      : [];
+  const methods = new Set<PaymentMethod>();
+
+  for (const value of values) {
+    const method = PAYMENT_METHOD_ALIASES[String(value).trim().toLowerCase()];
+    if (method) methods.add(method);
+  }
+
+  return [...methods];
+}
+
+function isPaymentMethodAllowed(order: any, method: PaymentMethod) {
+  const allowed = normalizePaymentMethods(order?.paymentMethods);
+  return allowed.length === 0 || allowed.includes(method);
+}
+
+function paymentMethodBlockedResponse(c: any, method: PaymentMethod) {
+  return c.json(
+    { status: false, code: 403, message: `该订单不支持 ${method} 支付` },
+    403,
+  );
+}
+
 async function createOrder(params: {
   fee: number;
   outTradeNo: string;
   redirectUrl: string;
   notifyUrl?: string;
   fields: OrderFields;
+  paymentMethods: PaymentMethod[];
   title: string;
   email: string;
 }) {
@@ -54,6 +97,7 @@ async function createOrder(params: {
     redirectUrl: params.redirectUrl,
     notifyUrl: params.notifyUrl || "",
     fields: params.fields,
+    paymentMethods: params.paymentMethods,
     title: (params.title || "").replaceAll("null", ""),
     email: (params.email || "").replaceAll("null", ""),
     createdAt: new Date(),
@@ -65,6 +109,7 @@ async function createOrder(params: {
     outTradeNo: params.outTradeNo,
     fee: params.fee,
     fields: params.fields,
+    paymentMethods: params.paymentMethods,
     hasNotifyUrl: Boolean(params.notifyUrl),
   });
   return order;
@@ -276,6 +321,9 @@ export function createApp() {
     const email = c.req.query("email") || "";
     const title = c.req.query("title") || "";
     const fields = normalizeFields(c.req.query("fields") || "");
+    const paymentMethods = normalizePaymentMethods(
+      c.req.query("paymentMethods") || c.req.query("paymentMethod") || "",
+    );
 
     const order = await createOrder({
       fee,
@@ -283,6 +331,7 @@ export function createApp() {
       redirectUrl,
       notifyUrl,
       fields,
+      paymentMethods,
       title,
       email,
     });
@@ -302,6 +351,7 @@ export function createApp() {
     const title = String(body.title || "");
     const email = String(body.email || "");
     const fields = normalizeFields(body.fields);
+    const paymentMethods = normalizePaymentMethods(body.paymentMethods || body.paymentMethod);
 
     const order = await createOrder({
       fee,
@@ -309,6 +359,7 @@ export function createApp() {
       redirectUrl,
       notifyUrl,
       fields,
+      paymentMethods,
       title,
       email,
     });
@@ -455,6 +506,9 @@ export function createApp() {
     const id = c.req.param("id");
     const order = await findOrderById(id);
     if (!order) return c.json({ status: false, code: 404, message: "订单不存在" }, 404);
+    if (!isPaymentMethodAllowed(order, "wechat")) {
+      return paymentMethodBlockedResponse(c, "wechat");
+    }
 
     const wepay = getWepay();
     const host = process.env.HOST || new URL(c.req.url).origin;
@@ -477,6 +531,9 @@ export function createApp() {
     const order = await findOrderById(id);
     if (!order) return c.json({ status: false, message: "订单不存在" }, 404);
     if (order.status === "paid") return c.json({ status: false, message: "订单已支付" }, 400);
+    if (!isPaymentMethodAllowed(order, "alipay")) {
+      return paymentMethodBlockedResponse(c, "alipay");
+    }
 
     const alipaySdk = getAlipaySdk();
     const host = process.env.HOST || new URL(c.req.url).origin;
@@ -500,6 +557,9 @@ export function createApp() {
     const order = await findOrderById(id);
     if (!order) return c.json({ status: false, message: "订单不存在" }, 404);
     if (order.status === "paid") return c.json({ status: false, message: "订单已支付" }, 400);
+    if (!isPaymentMethodAllowed(order, "alipay")) {
+      return paymentMethodBlockedResponse(c, "alipay");
+    }
 
     const alipaySdk = getAlipaySdk();
     const host = process.env.HOST || new URL(c.req.url).origin;
@@ -549,6 +609,9 @@ export function createApp() {
     const order = await findOrderById(id);
     if (!order) return c.json({ status: false, message: "订单不存在" }, 404);
     if (order.status === "paid") return c.json({ status: false, message: "订单已支付" }, 400);
+    if (!isPaymentMethodAllowed(order, "paypal")) {
+      return paymentMethodBlockedResponse(c, "paypal");
+    }
 
     const host = process.env.HOST || new URL(c.req.url).origin;
     const created = await createPayPalOrder(order, host);
