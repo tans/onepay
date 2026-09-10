@@ -9,6 +9,7 @@
     "build": "bunx vite build",
     "start": "bun src/server/index.ts",
     "stats:pay": "bun src/scripts/stats-payments.ts",
+    "export:paid": "bun src/scripts/export-paid-orders.ts",
     "pm2:start": "pm2 start ecosystem.config.cjs --env production",
     "pm2:restart": "pm2 restart onepay",
     "pm2:stop": "pm2 stop onepay",

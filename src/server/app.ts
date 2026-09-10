@@ -232,6 +232,20 @@ async function verifyPayPalWebhook(params: {
 
 export function createApp() {
   const app = new Hono();
+  const corsHeaders = {
+    "Access-Control-Allow-Origin": "*",
+    "Access-Control-Allow-Methods": "GET, POST, PUT, PATCH, DELETE, OPTIONS",
+    "Access-Control-Allow-Headers":
+      "Origin, Accept, X-Requested-With, Content-Type, Authorization, Access-Control-Request-Method, Access-Control-Request-Headers",
+  };
+
+  app.use("*", async (c, next) => {
+    Object.entries(corsHeaders).forEach(([key, value]) => c.header(key, value));
+    if (c.req.method === "OPTIONS") {
+      return c.body(null, 204, corsHeaders);
+    }
+    await next();
+  });
 
   app.use("*", async (c, next) => {
     const requestId = crypto.randomUUID();
@@ -330,15 +344,6 @@ export function createApp() {
   });
 
   // --- API: query order ---
-  app.options("/api/query-order", (c) => {
-    return c.body(null, 204, {
-      "Access-Control-Allow-Origin": "*",
-      "Access-Control-Allow-Methods": "GET, OPTIONS",
-      "Access-Control-Allow-Headers":
-        "Access-Control-Allow-Headers, Access-Control-Allow-Origin, Origin, Accept, X-Requested-With, Content-Type, Access-Control-Request-Method, Access-Control-Request-Headers",
-    });
-  });
-
   app.get("/api/query-order", async (c) => {
     const start = Date.now();
     const id = c.req.query("id");
