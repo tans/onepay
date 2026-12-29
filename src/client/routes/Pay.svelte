@@ -48,6 +48,7 @@
       const data = await res.json();
       order = data.order;
       if (!order) error = "订单不存在";
+      if (order?.status === "paid" && order?.currency && order?.redirectUrl) { location.replace(order.redirectUrl); return; }
       email = order?.email || "";
       ship = order?.ship || ship;
       if (order) selectDefaultPayWay();
@@ -120,9 +121,9 @@
       </div>
     {:else}
       <div style="text-align: center;">
-        <div style="font-size: 22px; font-weight: 800;">{order?.title || "收银台"}</div>
-        <div style="font-size: 20px; font-weight: 900; color: #b91c1c; margin-top: 10px;">
-          {order?.fee / 100} 元
+        <div style="font-size: 18px; font-weight: 650;">{order?.title || "收银台"}</div>
+        <div style="font-size: 20px; font-weight: 700; color: #202522; margin-top: 10px;">
+          {order?.currency ? order.currency + " " + (order.fee / 100).toFixed(2) : order?.fee / 100 + " 元"}
         </div>
       </div>
 

@@ -1,4 +1,5 @@
 import App from "./App.svelte";
+import "../../public/daisyui.css";
 import "./styles.css";
 
 import { mount } from "svelte";

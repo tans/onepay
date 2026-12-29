@@ -95,3 +95,21 @@ bun run stats:pay --group-by email --format csv > paid_by_email.csv
 ### 查询订单 `/api/query-order`
 
 - `outTradeNo`: 订单号
+
+## v0.2.0 合作商家模式（可选）
+现有独立部署与旧接口不变。平台运营者仅为授权合作销售的本平台产品登记商家，配置固定金额、支付渠道/币种及收款入口；非持牌主体不要代无关第三方收取、归集或划转资金。该模式只做订单归属与成交记录，不提供支付账户、余额、提现、分账或资金结算。
+
+配置以下环境变量（仅部署者设置，不提交实际邮箱或密钥）：
+
+```
+HOST=https://onepay.example.com
+ONEPAY_ONEAUTH_ISSUER=https://oneauth.minapp.xin
+ONEPAY_ADMIN_EMAILS=admin@example.com
+```
+
+- 管理员访问 /admin，通过 OneAuth 登录。登记合作商家（已验证邮箱）并为产品创建固定收款入口 /p/:slug，可固定归属商家或让消费者选填已登记合作商家邮箱。登记不对消费者开放。
+- 商家访问 /merchant，只能查看自己的收款入口和已付款订单。共享入口可按邮箱归属；专属入口归属固定，不允许通过请求更改。消费者访问收款链接免登录，完成付款后查看 /receipt/:id。
+- 按实际渠道币种统计已支付订单 gross 金额，不把不同币种相加；尚未扣除退款和手续费，不是可提现余额。线下对账与结算先由运营者处理。
+- 开启前在隔离环境验证所有实际配置支付渠道的通知、签名、金额、订单绑定、重复通知和异常回跳；配置网关限流及访问日志脱敏，尤其 OneAuth callback 的 token，保护 MongoDB。旧版本曾将微信签名密钥输出到日志，若实际生产运行过该代码，请由运营者妥善审计日志及轮换受影响密钥。不要在日志中输出密钥。
+- 不设置 ONEPAY_ADMIN_EMAILS 则商家模式关闭，旧 API 和收银台仍可使用。新增 Mongo 集合按需创建；原有订单不迁移或推断归属。上线前建议为 onepay 建索引（kind, merchantEmail, status, paidAt）并为 merchant_sessions/merchant_states 建 expiresAt TTL 索引（expireAfterSeconds:0），按需启用并备份。
+- 保留 /api/create-order、/api/query-order、/api/:id/check、支付通知及回调结构；注意 /api/query-order 的 status 是查询成功，不是付款成功。旧回调有效签名及金额校验才可更新已支付状态。
