@@ -121,7 +121,7 @@ export function registerMerchantRoutes(app:Hono, db:any, config=process.env, fet
       '<label>收款渠道<select class="input" name="channel">'+Object.entries(channels).map(([k,v])=>option(k,v)).join("")+'</select></label>'+
       '<label>订单归属<select class="input" name="merchant">'+option("","付款时填写合作商家邮箱（可留空）")+merchants.filter(active).map((m:any)=>option(m._id,m.name+" · "+m._id)).join("")+'</select></label>'+button("创建入口"))+
       table(["入口","金额","归属","状态","操作"],links.map((l:any)=>row('<a href="/p/'+path(l._id)+'">'+esc(l.title)+'</a>',money(l.fee,l.currency),esc(l.merchantEmail||"买家选填"),l.enabled?"启用":"停用",form("/admin/links/toggle",'<input type="hidden" name="slug" value="'+esc(l._id)+'"><input type="hidden" name="enabled" value="'+(l.enabled?"false":"true")+'">'+button(l.enabled?"停用":"启用","btn btn-ghost"))))))+
-      card('<h2>合作商家成交汇总</h2>'+table(["归属","成交笔数","成交金额"],attribution.map((a:any)=>row(esc(a._id.merchant||"未归属"),esc(a.count),money(a.fee,a._id.currency))))+
+      card('<h2>合作商家成交汇总</h2>'+table(["归属","成交笔数","成交金额"],attribution.map((a:any)=>row(esc(a._id.merchant||"未归属"),esc(a.count),money(a.fee,a._id.currency)))))+
       card('<h2>最新成交（最多 200 条）</h2>'+table(["订单号","产品","金额","渠道","成交时间","归属"],orders.map(paidRow))),200,true);
   });
   app.post("/admin/merchants",async c=>{
