@@ -42,9 +42,9 @@ const exp: Exp = {
         let result = xml2js(str, { compact: true, cdataKey: 'value' });
         function loopChildren(obj: any) {
             for (let key in obj) {
-                if (obj[key].value) {
-                    obj[key] = obj[key].value;
-                } else if (typeof obj[key] === 'object') {
+                if (obj[key] && typeof obj[key] === 'object' && ("value" in obj[key] || "_text" in obj[key])) {
+                    obj[key] = obj[key].value ?? obj[key]._text;
+                } else if (obj[key] && typeof obj[key] === 'object') {
                     loopChildren(obj[key]);
                 }
             }
@@ -66,9 +66,6 @@ const exp: Exp = {
     },
 
     sign: function (signMethod: string, data: any, secretKey: string): string {
-        console.log(signMethod);
-        console.log(data);
-        console.log(secretKey);
         let qs = Object.keys(data)
             .filter(function (key) {
                 return (

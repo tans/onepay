@@ -33,10 +33,11 @@
 
 <div class="container">
     <div class="card col">
-        <h1 style="margin: 0; font-size: 36px;">欢迎使用 OnePay 收银台</h1>
+        <h1 style="margin: 0; font-size: 18px;">欢迎使用 OnePay 收银台</h1>
         <div class="muted">让不同产品使用统一的支付后台</div>
 
         <div class="row" style="margin-top: 8px;">
+            <a class="btn" href="/merchant">商家登录</a>
             <a
                 class="btn ghost"
                 href="https://github.com/tans/onepay"

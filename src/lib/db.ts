@@ -25,6 +25,10 @@ export default {
     get onepay() {
         return ensureDb().collection("onepay");
     },
+    get merchants() { return ensureDb().collection("merchants"); },
+    get paymentLinks() { return ensureDb().collection("payment_links"); },
+    get merchantSessions() { return ensureDb().collection("merchant_sessions"); },
+    get merchantStates() { return ensureDb().collection("merchant_states"); },
     async connect() {
         ensureDb();
         if (!client) return;

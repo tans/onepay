@@ -7,6 +7,8 @@ import db from "../lib/db";
 import Wepay from "../lib/wepay";
 import wepayHelper from "../lib/wepay/helper";
 import { log } from "./log";
+import { registerMerchantRoutes } from "./merchant";
+import { SHARED_KIND, publicOrder, cents, safeEqual, paypalCaptureMatches, paypalWebhookMatches } from "./merchant-core";
 
 type OrderFields = Array<string>;
 type PaymentMethod = "alipay" | "wechat" | "paypal";
@@ -88,7 +90,7 @@ async function createOrder(params: {
   title: string;
   email: string;
 }) {
-  const existing = await db.onepay.findOne({ outTradeNo: params.outTradeNo });
+  const existing = await db.onepay.findOne({ outTradeNo: params.outTradeNo, kind: { $ne: SHARED_KIND } });
   if (existing) return existing;
 
   const { insertedId } = await db.onepay.insertOne({
@@ -173,6 +175,7 @@ async function createPayPalOrder(order: any, host: string) {
   const accessToken = await getPayPalAccessToken();
   if (!accessToken) return null;
 
+  if (order.kind===SHARED_KIND && order.currency!==config.currency) return null;
   const value = (Number(order?.fee || 0) / 100).toFixed(2);
   const payload = {
     intent: "CAPTURE",
@@ -198,6 +201,7 @@ async function createPayPalOrder(order: any, host: string) {
     headers: {
       Authorization: `Bearer ${accessToken}`,
       "Content-Type": "application/json",
+      "PayPal-Request-Id": String(order._id),
     },
     body: JSON.stringify(payload),
   });
@@ -299,7 +303,9 @@ export function createApp() {
     await next();
   });
 
-  app.use("*", logger());
+  const requestLogger = logger();
+  app.use("*", (c,next) => new URL(c.req.url).pathname.startsWith("/auth/oneauth/") ? next() : requestLogger(c,next));
+  registerMerchantRoutes(app, db);
 
   app.onError((err, c) => {
     const requestId = c.get("requestId");
@@ -325,6 +331,7 @@ export function createApp() {
       c.req.query("paymentMethods") || c.req.query("paymentMethod") || "",
     );
 
+    if (outTradeNo.startsWith("OP2_")) return c.json({status:false,message:"保留的订单号前缀"},400);
     const order = await createOrder({
       fee,
       outTradeNo,
@@ -353,6 +360,7 @@ export function createApp() {
     const fields = normalizeFields(body.fields);
     const paymentMethods = normalizePaymentMethods(body.paymentMethods || body.paymentMethod);
 
+    if (outTradeNo.startsWith("OP2_")) return c.json({status:false,message:"保留的订单号前缀"},400);
     const order = await createOrder({
       fee,
       outTradeNo,
@@ -379,7 +387,9 @@ export function createApp() {
     const order = await findOrderById(id);
     if (!order) return c.json({ success: false, message: "订单不存在" }, 404);
 
-    const allowed: string[] = Array.isArray(order.fields) ? order.fields : [];
+    if (order.kind === SHARED_KIND || order.status === "paid") return c.json({success:false,message:"订单不可修改"},403);
+    const locked = new Set(["_id","id","fee","outTradeNo","status","paidAt","createdAt","redirectUrl","notifyUrl","fields","paymentMethods","paymentMethod","kind","linkSlug","merchantEmail","currency","paypalOrderId","paypalStatus","paypalCaptureId","providerTransactionId","verifiedAt","__proto__","constructor","prototype"]);
+    const allowed: string[] = Array.isArray(order.fields) ? order.fields.filter((k:string)=>/^[a-zA-Z][a-zA-Z0-9_]*$/.test(k)&&!locked.has(k)) : [];
     const update: Record<string, unknown> = {};
     for (const key of allowed) {
       if (key in body) update[key] = body[key];
@@ -396,6 +406,7 @@ export function createApp() {
 
   // --- API: query order ---
   app.get("/api/query-order", async (c) => {
+    c.header("Cache-Control","no-store");
     const start = Date.now();
     const id = c.req.query("id");
     const outTradeNo = c.req.query("outTradeNo") || c.req.query("out_trade_no");
@@ -421,7 +432,8 @@ export function createApp() {
       query.status = "paid";
     }
 
-    const orders = await db.onepay.find(query, { sort: { _id: -1 } }).toArray();
+    if (!id) query.kind = { $ne: SHARED_KIND };
+    const orders = (await db.onepay.find(query, { sort: { _id: -1 } }).toArray()).map(o=>o.kind===SHARED_KIND?publicOrder(o):o);
     log.info("order.queried", {
       requestId: c.get("requestId"),
       by: id ? "id" : outTradeNo ? "outTradeNo" : "email",
@@ -451,7 +463,7 @@ export function createApp() {
     let result: any = wepayHelper.fromXML(body);
     result = result.xml || result;
 
-    const order = await db.onepay.findOne({ outTradeNo: result.out_trade_no });
+    const order = await findOrderById(c.req.param("id"));
     if (!order) {
       log.warn("wepay.notify.order_not_found", {
         requestId: c.get("requestId"),
@@ -467,10 +479,20 @@ export function createApp() {
       );
     }
 
-    if (result.return_code === "SUCCESS") {
+    // Validate the actual provider result and immutable amount/order before any ledger transition.
+    const validSignType = result.sign_type === "HMAC-SHA256" ? "HMAC-SHA256" : (!result.sign_type || result.sign_type === "MD5") ? "MD5" : "";
+    const secret = process.env.WEPAY_SECRET || "";
+    const confirmed = !!secret && !!validSignType && typeof result.sign === "string" &&
+      safeEqual(result.sign.toUpperCase(), wepayHelper.sign(validSignType,result,secret)) &&
+      result.return_code === "SUCCESS" && result.result_code === "SUCCESS" &&
+      result.appid === process.env.WEPAY_APPID && result.mch_id === process.env.WEPAY_MCHID &&
+      result.out_trade_no === order.outTradeNo && Number(result.total_fee) === Number(order.fee) &&
+      typeof result.transaction_id === "string" && !!result.transaction_id &&
+      isPaymentMethodAllowed(order,"wechat") && (order.kind !== SHARED_KIND || order.currency === "CNY");
+    if (confirmed) {
       const updated = await db.onepay.updateOne(
         { _id: order._id, status: { $ne: "paid" } },
-        { $set: { status: "paid", paidAt: new Date() } },
+        { $set: { status: "paid", paidAt: new Date(), paymentMethod:"wechat", providerTransactionId:result.transaction_id } },
       );
       if (updated.modifiedCount > 0) {
         log.info("wepay.notify.paid", {
@@ -489,6 +511,7 @@ export function createApp() {
         outTradeNo: order.outTradeNo,
         return_code: result?.return_code,
       });
+      return c.text("<xml><return_code><![CDATA[FAIL]]></return_code><return_msg><![CDATA[INVALID NOTIFICATION]]></return_msg></xml>",200,{"Content-Type":"application/xml"});
     }
 
     return c.text(
@@ -510,6 +533,7 @@ export function createApp() {
       return paymentMethodBlockedResponse(c, "wechat");
     }
 
+    if (order.status === "paid") return c.json({status:false,message:"订单已支付"},400);
     const wepay = getWepay();
     const host = process.env.HOST || new URL(c.req.url).origin;
     const options = {
@@ -582,25 +606,21 @@ export function createApp() {
     const id = c.req.param("id");
     const order = await findOrderById(id);
     if (!order) return c.json({ success: false, message: "订单不存在" }, 404);
-    if (order.status === "paid") return c.json({ success: false, message: "订单已支付" }, 400);
-
-    // Alipay sends x-www-form-urlencoded; keep it parsed but don't expose.
-    await c.req.parseBody().catch(() => ({}));
-
-    await db.onepay.updateOne(
-      { _id: order._id },
-      { $set: { status: "paid", paidAt: new Date() } },
-    );
-    log.info("alipay.notify.paid", {
-      requestId: c.get("requestId"),
-      orderId: order._id?.toString(),
-      outTradeNo: order.outTradeNo,
-    });
-    if (order.notifyUrl) {
-      await fetch(order.notifyUrl, { method: "POST", body: JSON.stringify(order) });
+    const body = await c.req.parseBody().catch(() => ({}));
+    let verified=false;
+    try { verified = getAlipaySdk().checkNotifySignV2(body as any); } catch {}
+    const confirmed=verified && body.app_id===process.env.ALIPAY_APPID &&
+      body.out_trade_no===String(order._id) && ["TRADE_SUCCESS","TRADE_FINISHED"].includes(String(body.trade_status)) &&
+      cents(body.total_amount)===Number(order.fee) && typeof body.trade_no==="string" && !!body.trade_no &&
+      isPaymentMethodAllowed(order,"alipay") && (order.kind!==SHARED_KIND||order.currency==="CNY");
+    if(!confirmed)return c.text("failure",400);
+    const result=await db.onepay.updateOne({_id:order._id,status:{$ne:"paid"}} as any,
+      {$set:{status:"paid",paidAt:new Date(),paymentMethod:"alipay",providerTransactionId:body.trade_no}});
+    if(result.modifiedCount>0) {
+      log.info("alipay.notify.paid",{orderId:String(order._id)});
+      if(order.notifyUrl)await fetch(order.notifyUrl,{method:"POST",body:JSON.stringify(order)});
     }
-
-    return c.json({ success: true });
+    return c.text("success");
   });
 
   // --- API: PayPal (redirect) ---
@@ -644,6 +664,7 @@ export function createApp() {
       return c.html("<h2>支付成功</h2>");
     }
 
+    if (!order.paypalOrderId || order.paypalOrderId !== paypalOrderId || !isPaymentMethodAllowed(order,"paypal")) return c.json({status:false,message:"PayPal 订单不匹配"},400);
     const capture = await capturePayPalOrder(paypalOrderId);
     const captureId =
       capture?.purchase_units?.[0]?.payments?.captures?.[0]?.id ||
@@ -653,7 +674,7 @@ export function createApp() {
       capture?.purchase_units?.[0]?.payments?.captures?.[0]?.status ||
       capture?.purchase_units?.[0]?.payments?.authorizations?.[0]?.status;
 
-    if (captureStatus !== "COMPLETED") {
+    if (!paypalCaptureMatches(order,capture,paypalOrderId,order.currency||getPayPalConfig()?.currency||"")) {
       log.warn("paypal.capture.not_completed", {
         requestId: c.get("requestId"),
         orderId: order._id?.toString(),
@@ -671,6 +692,7 @@ export function createApp() {
           paidAt: new Date(),
           paypalOrderId,
           paypalCaptureId: captureId,
+          paymentMethod:"paypal",
         },
       },
     );
@@ -747,6 +769,7 @@ export function createApp() {
       return c.json({ status: true });
     }
 
+    if (!isPaymentMethodAllowed(order,"paypal") || !paypalWebhookMatches(order,event.resource,order.currency||getPayPalConfig()?.currency||"")) return c.json({status:false},400);
     const captureId = event?.resource?.id;
     const updated = await db.onepay.updateOne(
       { _id: order._id, status: { $ne: "paid" } } as any,
@@ -756,6 +779,7 @@ export function createApp() {
           paidAt: new Date(),
           paypalOrderId: paypalOrderId || order.paypalOrderId,
           paypalCaptureId: captureId,
+          paymentMethod:"paypal",
         },
       },
     );
@@ -775,6 +799,8 @@ export function createApp() {
   });
 
   // --- Static files ---
+  app.get("/daisyui.css", serveStatic({path:"./public/daisyui.css"}));
+  app.get("/merchant.css", serveStatic({path:"./public/merchant.css"}));
   app.get("/llms.txt", serveStatic({ path: "./public/llms.txt" }));
 
   // Client assets (built by Vite)
