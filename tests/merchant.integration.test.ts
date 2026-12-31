@@ -64,6 +64,11 @@ test("merchant registration, signed login, anonymous immutable checkout, verifie
   expect((await(await req("/api/"+id+"/check")).json()).status).toBe(true);
   expect(await db.onepay.countDocuments({_id:id,status:"paid"} as any)).toBe(1);
   const dashA=await(await req("/merchant",{headers:{cookie:aa.cookie}})).text(),dashB=await(await req("/merchant",{headers:{cookie:bb.cookie}})).text();
+  const adminDash=await(await req("/merchant",{headers:{cookie:adm.cookie}})).text();
+  expect(adminDash.split("</main>")[0]).not.toContain('href="/admin"');
+  expect(adminDash.split("<footer>")[1]).toContain('href="/admin">管理后台</a>');
+  expect(dashA).not.toContain('href="/admin"');expect(dashB).not.toContain('href="/admin"');
+  expect(dashA).toContain('href="/llms.txt"');expect(dashB).toContain("旧 API 订单不会自动归属合作商家");
   expect(dashA).toContain(id);expect(dashA).toContain("CNY 99.00");expect(dashB).not.toContain(id);
   expect((await(await req("/receipt/"+id)).text()).includes("支付成功")).toBe(true);
   expect((await post("/admin/merchants/toggle",{email:a,enabled:"false"},adm.cookie)).status).toBe(303);
@@ -72,6 +77,7 @@ test("merchant registration, signed login, anonymous immutable checkout, verifie
   // Legacy API status shape still distinguishes query success from paid.
   const legacy=await(await req("/api/create-order",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({fee:100,title:"legacy",outTradeNo:"TEST_LEGACY",fields:["email","status"]})})).json();
   expect(legacy.paymentUrl).toContain("/pay?id=");const legacyId=String(legacy.order._id);
+  expect(legacy.order.merchantEmail).toBeUndefined();
   expect((await(await req("/api/query-order?id="+legacyId)).json()).status).toBe(true);
   expect((await(await req("/api/"+legacyId+"/check")).json()).status).toBe(false);
   await req("/api/update-order",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({id:legacyId,email:"buyer@example.test",status:"paid"})});

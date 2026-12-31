@@ -14,7 +14,7 @@ const button=(text:string,cls="btn btn-primary")=>'<button class="'+cls+'" type=
 const table=(heads:string[],rows:string[])=>'<div class="table-wrap"><table class="table"><thead><tr>'+heads.map(h=>'<th>'+h+'</th>').join("")+'</tr></thead><tbody>'+rows.join("")+'</tbody></table></div>';
 const td=(v:string)=>'<td>'+v+'</td>';
 const row=(...v:string[])=>'<tr>'+v.map(td).join("")+'</tr>';
-const page=(title:string,body:string,wide=false)=>'<!doctype html><html lang="zh-CN" data-theme="light"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>'+esc(title)+' · OnePay</title><link rel="stylesheet" href="/daisyui.css"><link rel="stylesheet" href="/merchant.css"></head><body><header><a href="/"><i></i> OnePay</a></header><main class="'+(wide?"wide":"narrow")+'"><h1>'+esc(title)+'</h1>'+body+'</main><footer>OnePay · v0.2.0</footer></body></html>';
+const page=(title:string,body:string,wide=false,adminFooter=false)=>'<!doctype html><html lang="zh-CN" data-theme="light"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>'+esc(title)+' · OnePay</title><link rel="stylesheet" href="/daisyui.css"><link rel="stylesheet" href="/merchant.css"></head><body><header><a href="/"><i></i> OnePay</a></header><main class="'+(wide?"wide":"narrow")+'"><h1>'+esc(title)+'</h1>'+body+'</main><footer>OnePay · v0.2.0'+(adminFooter?' · <a href="/admin">管理后台</a>':'')+'</footer></body></html>';
 const card=(s:string)=>'<section class="card">'+s+'</section>';
 const note=(s:string)=>'<p class="muted">'+esc(s)+'</p>';
 function cookie(c:any, key:string) {
@@ -24,10 +24,10 @@ function cookie(c:any, key:string) {
 function setCookie(c:any,key:string,value:string,seconds:number,origin:string) {
   c.header("Set-Cookie",key+"="+value+"; Path=/; HttpOnly; SameSite=Lax; Max-Age="+seconds+(origin.startsWith("https:")?"; Secure":""),{append:true});
 }
-function response(c:any, title:string,body:string, status=200,wide=false) {
+function response(c:any, title:string,body:string, status=200,wide=false,adminFooter=false) {
   c.header("Cache-Control","no-store");c.header("Referrer-Policy","no-referrer");
   c.header("Content-Security-Policy","default-src 'none'; style-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'");
-  return c.html(page(title,body,wide),status);
+  return c.html(page(title,body,wide,adminFooter),status);
 }
 function failure(c:any, text:string,status=400) {return response(c,"操作未完成",card(esc(text)+'<p><a href="/merchant">返回</a></p>'),status);}
 const active = (m:any) => m?.enabled===true;
@@ -102,10 +102,11 @@ export function registerMerchantRoutes(app:Hono, db:any, config=process.env, fet
     const links=await db.paymentLinks.find({$or:[{merchantEmail:s.email},{merchantEmail:null,enabled:true}]},{sort:{_id:1}}).limit(200).toArray();
     const orders=await db.onepay.find({...filter,status:"paid"},{sort:{paidAt:-1}}).limit(200).toArray();
     const linkRows=links.map((l:any)=>row(esc(l.title),money(l.fee,l.currency),l.enabled?"启用":"停用",l.enabled?'<a href="/p/'+path(l._id)+'">打开收款链接</a>'+(!l.merchantEmail?'（买家填写商家邮箱）':''):"—"));
-    return response(c,"商家后台",card('<div class="bar">'+esc(s.merchant?.name||s.email)+(s.admin?' <a href="/admin">管理后台</a>':'')+form("/merchant/logout",button("退出","btn btn-ghost"))+'</div>'+
+    return response(c,"商家后台",card('<div class="bar">'+esc(s.merchant?.name||s.email) +form("/merchant/logout",button("退出","btn btn-ghost"))+'</div>'+
       '<div class="metrics">'+await summary(filter)+'</div>'+note("累计成交，仅为订单归属统计；尚未扣除退款及手续费，不代表可提现余额。"))+
-      card('<h2>收款入口</h2>'+table(["产品","金额","状态","链接"],linkRows)+(!links.length?note("暂无专属入口"):''))+
-      card('<h2>最新成交（最多 200 条）</h2>'+table(["订单号","产品","金额","渠道","成交时间","归属"],orders.map(paidRow))+(!orders.length?note("暂无成交"):'')),200,true);
+      card('<h2>如何接入收款</h2>'+note("在你的程序或网站中放置平台分配的专属收款链接，消费者打开即可付款，无需登录。专属入口自动归属你；共享入口由买家选填商家邮箱。")+note("已有独立产品可通过 API 创建订单并跳转收银台；旧 API 订单不会自动归属合作商家。当前如需专属入口或程序下单自动归属，请联系平台运营者。")+'<p><a href="/llms.txt">查看程序接入说明（API 文档）</a></p>')+
+      card('<h2>收款入口</h2>'+table(["产品","金额","状态","链接"],linkRows)+(!links.length?note("暂无获分配的收款入口，可联系平台运营者。") : ''))+
+      card('<h2>最新成交（最多 200 条）</h2>'+table(["订单号","产品","金额","渠道","成交时间","归属"],orders.map(paidRow))+(!orders.length?note("暂无成交"):'')),200,true,s.admin);
   });
   app.get("/admin",async c=>{
     const s=await session(c);if(!s)return c.redirect("/merchant",303);
